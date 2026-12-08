@@ -1,5 +1,5 @@
 import { connect, dayKey, react, recordSpot, retrieve, shared, spotUsed } from "./data.js";
-import { discordSignIn } from "./config.js";
+import { allowEmailSignup, discordSignIn } from "./config.js";
 
 const $ = selector => document.querySelector(selector);
 const modal = $("#modal");
@@ -419,7 +419,7 @@ function openAccount(mode = "signin") {
       }
     });
     const handle = user.user_metadata?.handle;
-    content.append(element("p", "modal-help", handle ? "@" + handle : "Signed in with Discord"), signOut);
+    content.append(element("p", "modal-help", handle ? "@" + handle : (user.email || "Signed in")), signOut);
     showModal("Your account", content);
     return;
   }
@@ -445,18 +445,20 @@ function openAccount(mode = "signin") {
     showModal("Get on tape", content);
     return;
   }
-  const signup = mode === "signup";
+  const signup = allowEmailSignup && mode === "signup";
   const form = element("form", "modal-form");
   form.innerHTML = `
-    <p class="modal-help">Join the community roll and log one car per day.</p>
+    <p class="modal-help">${allowEmailSignup ? "Join the community roll and log one car per day." : "Sign in with your test account to post to the shared roll."}</p>
     ${signup ? handleField : ""}
     <label>Email<input type="email" name="email" autocomplete="email" required></label>
     <label>Password<input type="password" name="password" autocomplete="${signup ? "new-password" : "current-password"}" required ${signup ? 'minlength="8"' : ""}></label>
     <p class="form-status" role="status"></p>
     <button class="button primary" type="submit">${signup ? "Create account" : "Sign in"}</button>
   `;
-  form.append(button(signup ? "Already have an account? Sign in" : "New here? Create an account",
-    "button secondary", () => openAccount(signup ? "signin" : "signup")));
+  if (allowEmailSignup) {
+    form.append(button(signup ? "Already have an account? Sign in" : "New here? Create an account",
+      "button secondary", () => openAccount(signup ? "signin" : "signup")));
+  }
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const submit = form.querySelector('[type="submit"]');
