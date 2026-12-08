@@ -1,4 +1,4 @@
-import { supabaseUrl, supabaseKey } from "./config.js";
+import { discordSignIn, supabaseUrl, supabaseKey } from "./config.js";
 
 const pageSize = 18;
 const zone = "America/Los_Angeles";
@@ -45,7 +45,7 @@ let clientPromise;
 export function connect() {
   if (!clientPromise) clientPromise = import("./assets/supabase.js")
     .then(({ createClient }) => createClient(supabaseUrl, supabaseKey, {
-      auth: { storageKey: "street-tape-account" }
+      auth: { storageKey: "street-tape-account", flowType: discordSignIn ? "pkce" : "implicit" }
     }));
   return clientPromise;
 }

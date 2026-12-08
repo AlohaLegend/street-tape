@@ -1,4 +1,5 @@
 import { connect, dayKey, react, recordSpot, retrieve, shared, spotUsed } from "./data.js";
+import { discordSignIn } from "./config.js";
 
 const $ = selector => document.querySelector(selector);
 const modal = $("#modal");
@@ -17,6 +18,8 @@ let requestId = 0;
 let toastTimer;
 let photoUrls = [];
 const photosById = new Map();
+const handlePattern = /^[a-z0-9_.]{3,24}$/;
+const handleField = '<label>Handle<input name="handle" autocomplete="username" required minlength="3" maxlength="24" pattern="[a-z0-9_.]{3,24}" placeholder="e.g. flat6.frames"></label>';
 
 function icon(name) {
   return '<svg aria-hidden="true"><use href="#' + name + '"/></svg>';
@@ -283,6 +286,7 @@ async function openPost() {
     return;
   }
   const form = element("form", "modal-form");
+  const needsHandle = shared && !handlePattern.test(user?.user_metadata?.handle ?? "");
   form.innerHTML = `
     <p class="modal-help">One photo of one car. Your daily slot resets at midnight Pacific.</p>
     <div class="upload">
@@ -294,6 +298,7 @@ async function openPost() {
       <input id="photo-camera" type="file" accept="image/*" capture="environment" hidden>
       <input id="photo-file" type="file" accept="image/*" hidden>
     </div>
+    ${needsHandle ? handleField : ""}
     <div class="form-columns">
       <label>Car<input name="car" placeholder="e.g. 1990 BMW 325i" maxlength="80" required></label>
       <label>Location<input name="location" placeholder="e.g. Los Angeles, CA" maxlength="80" required></label>
@@ -361,6 +366,12 @@ async function openPost() {
     modal.dataset.saving = "true";
     status.textContent = "Saving your spot…";
     try {
+      if (needsHandle) {
+        const { auth } = await connect();
+        const { data: updated, error } = await auth.updateUser({ data: { handle: data.get("handle") } });
+        if (error) throw error;
+        user = updated.user;
+      }
       await recordSpot(details, selected, user);
       used = true;
       changeSlot();
@@ -407,15 +418,38 @@ function openAccount(mode = "signin") {
         signOut.disabled = false;
       }
     });
-    content.append(element("p", "modal-help", user.email), signOut);
+    const handle = user.user_metadata?.handle;
+    content.append(element("p", "modal-help", handle ? "@" + handle : "Signed in with Discord"), signOut);
     showModal("Your account", content);
+    return;
+  }
+  if (discordSignIn) {
+    const status = element("p", "form-status");
+    status.setAttribute("role", "status");
+    const signIn = button("Continue with Discord", "button primary", async () => {
+      signIn.disabled = true;
+      status.textContent = "";
+      try {
+        const { auth } = await connect();
+        const { error } = await auth.signInWithOAuth({
+          provider: "discord",
+          options: { redirectTo: new URL(".", location.href).href }
+        });
+        if (error) throw error;
+      } catch {
+        status.textContent = "Discord sign-in is temporarily unavailable. Try again.";
+        signIn.disabled = false;
+      }
+    });
+    content.append(element("p", "modal-help", "Sign in to post your daily spot and keep your tape on every device."), signIn, status);
+    showModal("Get on tape", content);
     return;
   }
   const signup = mode === "signup";
   const form = element("form", "modal-form");
   form.innerHTML = `
     <p class="modal-help">Join the community roll and log one car per day.</p>
-    ${signup ? '<label>Handle<input name="handle" autocomplete="username" required minlength="3" maxlength="24" pattern="[a-z0-9_.]{3,24}" placeholder="e.g. flat6.frames"></label>' : ""}
+    ${signup ? handleField : ""}
     <label>Email<input type="email" name="email" autocomplete="email" required></label>
     <label>Password<input type="password" name="password" autocomplete="${signup ? "new-password" : "current-password"}" required ${signup ? 'minlength="8"' : ""}></label>
     <p class="form-status" role="status"></p>
@@ -484,11 +518,20 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) onRe
 setInterval(() => { if (currentDay !== dayKey()) onReturn(); }, 15000);
 
 if (shared) {
+  const callback = new URL(location.href);
+  const authError = callback.searchParams.get("error") || new URLSearchParams(callback.hash.slice(1)).get("error");
+  if (authError) {
+    for (const key of ["error", "error_code", "error_description"]) callback.searchParams.delete(key);
+    if (callback.hash.startsWith("#error")) callback.hash = "";
+    history.replaceState(history.state, "", callback.href);
+    notify("Sign-in didn’t finish. Try again from your account.");
+  }
   connect().then(({ auth }) => {
     auth.onAuthStateChange((event, session) => {
       const next = session?.user;
-      if (event !== "INITIAL_SESSION" && user?.id === next?.id) return;
+      const previousId = user?.id;
       user = next;
+      if (event !== "INITIAL_SESSION" && previousId === next?.id) return;
       setTimeout(onReturn, 0);
     });
   }).catch(() => loadFeed());

@@ -1,4 +1,4 @@
-// A blank configuration runs a browser-local demo.
-// For shared mode, set the project URL and its public publishable key.
-export const supabaseUrl = "";
-export const supabaseKey = "";
+// Only the public project URL and publishable key belong here.
+export const supabaseUrl = "https://wyndhtsyuhglmhpbrcsm.supabase.co";
+export const supabaseKey = "sb_publishable_hHls4NgzXFyZK_7SMLM2Kw_2GPtmYrI";
+export const discordSignIn = true;
