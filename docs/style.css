@@ -248,3 +248,68 @@ dialog:has(.camera-frame:not([data-mode="review"])) .form-status:not(:empty) {
 .photo-reel button { width: 48px; aspect-ratio: 4 / 5; padding: 2px; background: transparent; border: 1px solid var(--line); border-radius: 3px; }
 .photo-reel button[aria-pressed="true"] { border: 2px solid var(--accent); }
 .photo-reel img { width: 100%; height: 100%; object-fit: cover; }
+
+.collection { width: min(100%, 500px); margin-inline: auto; padding-top: 22px; }
+.collection-top { align-items: center; margin-bottom: 10px; }
+.feed-note { margin: 0 0 14px; font: 500 .76rem/1.4 var(--mono); }
+.feed-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.vhs-post { border-color: #454b3b; }
+.gallery-slide { touch-action: manipulation; }
+.gallery-slide img { background: #101410; }
+.gallery-letterbox .gallery-slide img { object-fit: contain; }
+.card-image:hover img { transform: none; }
+.vhs-overlay {
+  position: absolute; inset: 0; pointer-events: none; color: #f5f6ed;
+  background: linear-gradient(180deg, #080905c9, transparent 23%, transparent 54%, #090c08ef 100%);
+  font: 500 .75rem/1.3 var(--mono); text-shadow: 0 1px 4px #080905;
+}
+.vhs-overlay::before {
+  content: ""; position: absolute; inset: 0;
+  background: repeating-linear-gradient(0deg, #080a080e 0 1px, transparent 1px 4px);
+}
+.vhs-overlay::after {
+  content: ""; position: absolute; inset: 8px;
+  background:
+    linear-gradient(#f5f6ed,#f5f6ed) left top/14px 1px,
+    linear-gradient(#f5f6ed,#f5f6ed) left top/1px 14px,
+    linear-gradient(#f5f6ed,#f5f6ed) right top/14px 1px,
+    linear-gradient(#f5f6ed,#f5f6ed) right top/1px 14px,
+    linear-gradient(#f5f6ed,#f5f6ed) left bottom/14px 1px,
+    linear-gradient(#f5f6ed,#f5f6ed) left bottom/1px 14px,
+    linear-gradient(#f5f6ed,#f5f6ed) right bottom/14px 1px,
+    linear-gradient(#f5f6ed,#f5f6ed) right bottom/1px 14px;
+  background-repeat: no-repeat; opacity: .75;
+}
+.vhs-top, .vhs-bottom { position: absolute; left: 18px; right: 18px; display: flex; justify-content: space-between; gap: 12px; }
+.vhs-top { top: 17px; align-items: center; }
+.vhs-play { display: flex; align-items: center; gap: 5px; color: var(--accent); letter-spacing: .08em; }
+.vhs-time { text-align: right; }
+.vhs-bottom { bottom: 17px; align-items: flex-end; }
+.vhs-info { min-width: 0; overflow-wrap: anywhere; }
+.vhs-title { font: 600 clamp(.95rem, 3.9vw, 1.22rem)/1.2 var(--mono); margin: 0 0 6px; text-transform: uppercase; }
+.vhs-location { text-transform: uppercase; }
+.vhs-handle { display: block; margin-top: 3px; color: #dce8ca; }
+.vhs-actions { pointer-events: auto; display: flex; flex-shrink: 0; gap: 2px; align-items: center; }
+.vhs-actions .reaction { min-width: 32px; min-height: 38px; color: #f5f6ed; }
+.vhs-actions .reaction[aria-pressed="true"] { color: var(--accent); }
+.gallery-position { top: 44px; bottom: auto; right: 16px; }
+.gallery-button { border: 0; text-shadow: 0 1px 4px #080905; background: #0a0c0866; }
+.gallery-detail { width: min(100%, 32dvh); border: 1px solid var(--line); }
+.gallery-detail .vhs-bottom { gap: 3px; left: 12px; right: 12px; }
+.gallery-detail .vhs-title { font-size: .85rem; }
+.gallery-detail .vhs-top, .gallery-detail .vhs-location, .gallery-detail .vhs-handle { font-size: .67rem; }
+.spot-detail { display: grid; gap: 12px; }
+.share-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.share-link, .comment-form input {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 3px; min-width: 0;
+  padding: 9px 10px; color: var(--text);
+}
+.comments-panel { border-top: 1px solid var(--line); padding-top: 12px; }
+.comments-panel h3 { font: 600 1rem/1.2 var(--mono); margin: 0 0 9px; }
+.comments-list { display: grid; gap: 7px; margin-bottom: 9px; }
+.comments-empty, .archive-credit { color: var(--muted); font-size: .85rem; margin: 0; }
+.archive-credit a { text-decoration: underline; text-underline-offset: .2em; }
+.comment { border-bottom: 1px solid var(--line-soft); padding: 4px 0 8px; overflow-wrap: anywhere; }
+.comment strong { color: var(--accent); font: 500 .8rem var(--mono); }
+.comment p { margin: 2px 0 0; white-space: pre-wrap; }
+.comment-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }

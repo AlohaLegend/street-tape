@@ -1,6 +1,7 @@
-import { connect, react, recordSpot, retrieve, shared, spotUsed } from "./data.js?v=carousel1";
-import { attachCamera } from "./camera.js?v=carousel1";
-import { allowEmailSignup, discordSignIn } from "./config.js?v=carousel1";
+import { saveShareCard, spotLink, tapeStamp } from "./share.js?v=beta1";
+import { addComment, connect, findSpot, react, readComments, recordSpot, retrieve, shared, spotUsed } from "./data.js?v=beta1";
+import { attachCamera } from "./camera.js?v=beta1";
+import { allowEmailSignup, discordSignIn } from "./config.js?v=beta1";
 
 const $ = selector => document.querySelector(selector);
 const modal = $("#modal");
@@ -16,6 +17,10 @@ let more = false;
 let requestId = 0;
 let toastTimer;
 let disposeCamera;
+let openedSpot;
+let returnHash;
+let pendingSlide = 0;
+const pendingReactions = new Set();
 let photoUrls = [];
 const photosById = new Map();
 const handlePattern = /^[a-z0-9_.]{3,24}$/;
@@ -39,7 +44,8 @@ function button(text, className, action) {
   return node;
 }
 
-const view = () => ({ "#log": logView, "#feed": "feed" })[location.hash] || "home";
+const spotRoute = () => /^#spot\/([a-z0-9-]{1,48})$/.exec(location.hash)?.[1];
+const view = () => location.hash === "#log" ? logView : (location.hash === "#feed" || spotRoute() ? "feed" : "home");
 
 function notify(message) {
   const toast = $("#toast");
@@ -69,73 +75,102 @@ function showModal(title, content) {
   else modal.querySelector("#close-modal").focus();
 }
 
-function actionRow(spot, withByline = true) {
-  const row = element("div", "card-actions");
-  if (withByline) row.append(element("span", "byline", "@" + spot.handle));
-  for (const [kind, symbol, label] of [["liked", "heart", "Like"], ["saved", "bookmark", "Save"]]) {
-    const action = button("", "reaction", async () => {
-      if (shared && !spot.sample && !user) {
-        openAccount();
-        return;
-      }
-      action.disabled = true;
-      try {
-        await react(spot, kind);
-        spot[kind] = !spot[kind];
-        if (kind === "liked") spot.likes += spot.liked ? 1 : -1;
-        update();
-        const cardAction = grid.querySelector('[data-spot="' + spot.id + '"] [data-reaction="' + kind + '"]');
-        if (modal.open) {
-          const behind = cardAction;
-          if (behind) behind.dispatchEvent(new Event("street-tape-update"));
-        } else if (cardAction !== action && cardAction) {
-          cardAction.dispatchEvent(new Event("street-tape-update"));
-        }
-        if (view() === "saved" && !spot.saved && kind === "saved") {
-          if (modal.open) modal.close();
-          await loadFeed();
-        } else if (sort === "liked" && view() === "feed") {
-          await loadFeed();
-          if (!modal.open) grid.querySelector('[data-spot="' + spot.id + '"] [data-reaction="' + kind + '"]')?.focus();
-        }
-      } catch {
-        notify("Couldn’t update that spot. Try again.");
-      } finally {
-        action.disabled = false;
-      }
-    });
-    action.dataset.reaction = kind;
-    const update = () => {
-      action.innerHTML = icon(symbol);
-      if (kind === "liked") action.append(document.createTextNode(String(spot.likes)));
-      action.setAttribute("aria-label", (spot[kind] ? (kind === "liked" ? "Unlike" : "Unsave") : label) + " " + spot.car);
-      action.setAttribute("aria-pressed", String(Boolean(spot[kind])));
-    };
-    action.addEventListener("street-tape-update", update);
-    update();
-    row.append(action);
+async function toggleReaction(spot, kind, onlyLike = false) {
+  if (onlyLike && spot.liked) return;
+  if (shared && !user && (!spot.sample || kind === "liked")) {
+    if (spotRoute() && openedSpot) openAccount("signin", () => showSpotRoute(true));
+    else openAccount();
+    return;
   }
-  return row;
+  const key = spot.id + "/" + kind;
+  if (pendingReactions.has(key)) return;
+  pendingReactions.add(key);
+  try {
+    await react(spot, kind);
+    spot[kind] = !spot[kind];
+    if (kind === "liked") spot.likes += spot.liked ? 1 : -1;
+    const displayed = spots.find(candidate => candidate.id === spot.id);
+    if (displayed && displayed !== spot) Object.assign(displayed, { [kind]: spot[kind], likes: spot.likes });
+    document.querySelectorAll('[data-spot="' + spot.id + '"] [data-reaction="' + kind + '"]')
+      .forEach(control => control.dispatchEvent(new Event("street-tape-update")));
+    if (view() === "saved" && !spot.saved && kind === "saved") loadFeed();
+  } catch {
+    notify("Couldn’t update that spot. Try again.");
+  } finally {
+    pendingReactions.delete(key);
+  }
 }
 
-function locationLine(spot, className) {
-  const where = element("p", className);
-  where.innerHTML = icon("pin");
-  where.append(document.createTextNode(spot.location));
-  return where;
+function reactionButton(spot, kind, symbol, label) {
+  const action = button("", "reaction", () => toggleReaction(spot, kind));
+  action.dataset.reaction = kind;
+  const update = () => {
+    action.innerHTML = icon(symbol);
+    if (kind === "liked") action.append(document.createTextNode(String(spot.likes)));
+    action.setAttribute("aria-label", (spot[kind] ? (kind === "liked" ? "Unlike" : "Unsave") : label) + " " + spot.car);
+    action.setAttribute("aria-pressed", String(Boolean(spot[kind])));
+  };
+  action.addEventListener("street-tape-update", update);
+  update();
+  return action;
+}
+
+function openSpot(spot, index) {
+  if (!spotRoute()) returnHash = location.hash || "#feed";
+  pendingSlide = index;
+  location.hash = "spot/" + spot.id;
+}
+
+function vhsOverlay(spot, detail) {
+  const overlay = element("div", "vhs-overlay");
+  const top = element("div", "vhs-top");
+  const play = element("span", "vhs-play", spot.sample ? "ARCHIVE" : "PLAY");
+  play.insertAdjacentHTML("afterbegin", icon("play"));
+  top.append(play, element("span", "vhs-time", tapeStamp(spot)));
+  const info = element("div", "vhs-info");
+  const title = element(detail ? "p" : "h3", "vhs-title", spot.car);
+  info.append(title, element("span", "vhs-location", spot.location), element("span", "vhs-handle", "@" + spot.handle));
+  const bottom = element("div", "vhs-bottom");
+  const controls = element("div", "vhs-actions");
+  controls.append(reactionButton(spot, "liked", "heart", "Like"), reactionButton(spot, "saved", "bookmark", "Save"));
+  if (!detail) {
+    const comments = button("", "reaction", () => openSpot(spot, 0));
+    comments.innerHTML = icon("comment");
+    comments.setAttribute("aria-label", "Comments on " + spot.car);
+    controls.append(comments);
+  }
+  bottom.append(info, controls);
+  overlay.append(top, bottom);
+  return overlay;
 }
 
 function gallery(spot, detail = false, initialIndex = 0) {
   const count = (spot.images || [spot.image]).length;
   const container = element("div", detail ? "gallery gallery-detail" : "gallery");
+  container.classList.toggle("gallery-letterbox", Boolean(spot.letterbox));
   const track = element("div", "gallery-track");
-  container.append(track);
+  container.append(track, vhsOverlay(spot, detail));
+  let tap;
+  const tapPhoto = (event, index) => {
+    if (event.detail === 0) {
+      openSpot(spot, index);
+    } else if (tap) {
+      clearTimeout(tap);
+      tap = undefined;
+      toggleReaction(spot, "liked", true);
+    } else {
+      tap = setTimeout(() => {
+        tap = undefined;
+        if (container.isConnected) openSpot(spot, index);
+      }, 280);
+    }
+  };
   for (let index = 0; index < count; index++) {
     const slide = detail ? element("div", "gallery-slide") :
-      button("", "gallery-slide card-image", () => detailsDialog(spot, index));
-    if (!detail) slide.setAttribute("aria-label", "View " + spot.car + (count > 1 ? ", photo " + (index + 1) : ""));
+      button("", "gallery-slide card-image", event => tapPhoto(event, index));
+    if (!detail) slide.setAttribute("aria-label", "Open comments for " + spot.car + (count > 1 ? ", photo " + (index + 1) : ""));
     const image = element("img");
-    if (!detail && index > 0) image.loading = "lazy";
+    if (!detail) image.loading = "lazy";
     image.src = imageUrl(spot, index);
     image.alt = spot.car + (count > 1 ? ", photo " + (index + 1) : "");
     slide.append(image);
@@ -175,23 +210,151 @@ function gallery(spot, detail = false, initialIndex = 0) {
   return container;
 }
 
+function archiveCredits(spot) {
+  const credits = element("p", "archive-credit");
+  credits.append(document.createTextNode("Photo: " + spot.author + " · "));
+  for (const [index, photo] of spot.photos.entries()) {
+    const link = element("a", "", "Source " + (index + 1));
+    link.href = photo.source;
+    link.rel = "noopener noreferrer";
+    link.target = "_blank";
+    credits.append(link, document.createTextNode(" · "));
+  }
+  if (spot.licenseUrl) {
+    const license = element("a", "", spot.license);
+    license.href = spot.licenseUrl;
+    credits.append(license);
+  } else credits.append(document.createTextNode(spot.license));
+  credits.append(document.createTextNode(" · Resized / framed"));
+  return credits;
+}
+
+function commentsPanel(spot) {
+  const section = element("section", "comments-panel");
+  const list = element("div", "comments-list");
+  const status = element("p", "form-status");
+  status.setAttribute("role", "status");
+  const nextPage = button("More comments", "button secondary", () => load(true));
+  nextPage.hidden = true;
+  let offset = 0;
+
+  async function load(append = false) {
+    nextPage.disabled = true;
+    try {
+      const rows = await readComments(spot.id, append ? offset : 0);
+      const visible = rows.slice(0, 30);
+      if (!append) list.replaceChildren();
+      if (!append && !visible.length) list.append(element("p", "comments-empty", "No comments yet."));
+      for (const row of visible) {
+        const entry = element("article", "comment");
+        entry.append(element("strong", "", "@" + row.handle), element("p", "", row.body));
+        list.append(entry);
+      }
+      offset = (append ? offset : 0) + visible.length;
+      nextPage.hidden = rows.length <= 30;
+    } catch (error) {
+      if (error.code === "PGRST202") {
+        list.replaceChildren(element("p", "comments-empty", "Comments are being set up."));
+        section.querySelector(".comment-form, [data-comment-login]")?.remove();
+      } else list.replaceChildren(button("Retry comments", "button secondary", () => load()));
+    } finally {
+      nextPage.disabled = false;
+    }
+  }
+
+  section.append(element("h3", "", "Comments"), list, nextPage);
+  if (shared && user) {
+    const form = element("form", "comment-form");
+    const input = element("input");
+    input.placeholder = "Add a comment";
+    input.setAttribute("aria-label", "Add a comment");
+    input.maxLength = 280;
+    input.required = true;
+    const submit = element("button", "button primary", "Post");
+    submit.type = "submit";
+    form.append(input, submit);
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const body = input.value.trim();
+      if (!body || submit.disabled) return;
+      submit.disabled = true;
+      status.textContent = "";
+      try {
+        await addComment(spot.id, body);
+        input.value = "";
+        await load();
+      } catch {
+        status.textContent = "Couldn’t post your comment. Try again in a moment.";
+      } finally { submit.disabled = false; }
+    });
+    section.append(form, status);
+  } else if (shared) {
+    const signIn = button("Sign in to comment", "button secondary", () => openAccount("signin", () => showSpotRoute(true)));
+    signIn.dataset.commentLogin = "";
+    section.append(signIn);
+  }
+  load();
+  return section;
+}
+
 function detailsDialog(spot, index = 0) {
-  const detail = document.createDocumentFragment();
-  const date = spot.created_at ? " · " + new Intl.DateTimeFormat("en-US", {
-    dateStyle: "medium", timeZone: "America/Los_Angeles"
-  }).format(new Date(spot.created_at)) : " · Example spot";
-  detail.append(gallery(spot, true, index), locationLine(spot, "detail-location"), element("p", "detail-meta", "@" + spot.handle + date));
-  if (spot.caption) detail.append(element("p", "detail-caption", spot.caption));
-  detail.append(actionRow(spot, false));
+  const detail = element("div", "spot-detail");
+  detail.dataset.spot = spot.id;
+  const playback = gallery(spot, true, index);
+  const actions = element("div", "share-actions");
+  const link = element("input", "share-link");
+  link.readOnly = true;
+  link.value = spotLink(spot.id);
+  link.setAttribute("aria-label", "Link to this spot");
+  link.hidden = true;
+  const copy = button("Copy link", "button secondary", async () => {
+    try {
+      await navigator.clipboard.writeText(link.value);
+      notify("Spot link copied.");
+    } catch {
+      link.hidden = false;
+      link.select();
+    }
+  });
+  const save = button("Save VHS card", "button secondary", async () => {
+    save.disabled = true;
+    const track = playback.querySelector(".gallery-track");
+    const selected = Math.round(track.scrollLeft / track.clientWidth);
+    try {
+      await saveShareCard(spot, imageUrl(spot, selected), selected);
+    } catch {
+      notify("Couldn’t save the VHS card. Try again.");
+    } finally { save.disabled = false; }
+  });
+  actions.append(copy, save);
+  detail.append(playback, actions, link, commentsPanel(spot));
+  if (spot.sample) detail.append(archiveCredits(spot));
   showModal(spot.car, detail);
+  requestAnimationFrame(() => {
+    if (detail.isConnected) detail.querySelector(".comments-panel").scrollIntoView({ block: "nearest" });
+  });
+}
+
+async function showSpotRoute(force = false) {
+  const id = spotRoute();
+  if (!id || (!force && openedSpot === id && modal.open)) return;
+  const index = pendingSlide;
+  pendingSlide = 0;
+  try {
+    const spot = (!force && spots.find(spot => spot.id === id)) || await findSpot(id);
+    if (spotRoute() !== id) return;
+    openedSpot = id;
+    if (spot) detailsDialog(spot, index);
+    else showModal("Spot unavailable", element("p", "modal-help", "This spot could not be found."));
+  } catch {
+    if (spotRoute() === id) showModal("Spot unavailable", button("Retry", "button secondary", () => showSpotRoute(true)));
+  }
 }
 
 function makeCard(spot) {
-  const post = element("article", "card");
+  const post = element("article", "card vhs-post");
   post.dataset.spot = spot.id;
-  const body = element("div", "card-body");
-  body.append(element("h3", "", spot.car), locationLine(spot, "card-location"), actionRow(spot));
-  post.append(gallery(spot), body);
+  post.append(gallery(spot));
   return post;
 }
 
@@ -214,8 +377,8 @@ function renderFilters(current) {
 
 function renderFeed(current) {
   const note = $("#feed-note");
-  note.hidden = shared || current !== "feed";
-  note.textContent = "Test mode · Your spots are stored in this browser.";
+  note.hidden = current !== "feed";
+  note.textContent = shared ? "Invite-only posting" : "Test mode · Your spots are stored in this browser.";
   if (!spots.length) {
     const empty = element("div", "empty");
     if (current === "mine") {
@@ -235,7 +398,7 @@ function renderFeed(current) {
 async function loadFeed(append = false) {
   const current = view();
   const id = ++requestId;
-  const offset = append ? spots.length : 0;
+  const offset = append ? spots.filter(spot => !spot.sample).length : 0;
   const isFeed = current === "feed";
   $("#home-screen").hidden = current !== "home";
   $("#collection").hidden = current === "home";
@@ -271,7 +434,7 @@ async function loadFeed(append = false) {
 
 async function openPost() {
   if (shared && !user) {
-    openAccount();
+    openAccount("signin", () => { modal.close(); openPost(); });
     return;
   }
   let used;
@@ -329,7 +492,6 @@ async function openPost() {
         <label>Car<input name="car" placeholder="e.g. 1990 BMW 325i" maxlength="80" required></label>
         <label>City or area<input name="location" placeholder="e.g. Los Angeles, CA" maxlength="80" required></label>
       </div>
-      <label><span>Caption <span class="field-optional">(optional)</span></span><textarea name="caption" maxlength="280"></textarea></label>
       <button class="button primary" type="submit">${shared ? "Post spot" : "Log spot"}</button>
     </fieldset>
   `;
@@ -343,7 +505,7 @@ async function openPost() {
     event.preventDefault();
     if (submit.disabled || form.querySelector(".photo-details").hidden) return;
     const data = new FormData(form);
-    const details = Object.fromEntries(["car", "location", "caption"].map(key => [key, data.get(key).trim()]));
+    const details = Object.fromEntries(["car", "location"].map(key => [key, data.get(key).trim()]));
     if (!details.car || !details.location) {
       status.textContent = "Enter the car and its location.";
       return;
@@ -380,7 +542,7 @@ async function openPost() {
   });
 }
 
-function openAccount(mode = "signin") {
+function openAccount(mode = "signin", onSignedIn) {
   const content = document.createDocumentFragment();
   if (!shared) {
     content.append(element("p", "modal-help", "You’re on the demo tape. Your spots, likes and saves stay in this browser."),
@@ -430,7 +592,7 @@ function openAccount(mode = "signin") {
   const signup = allowEmailSignup && mode === "signup";
   const form = element("form", "modal-form");
   form.innerHTML = `
-    <p class="modal-help">${allowEmailSignup ? "Join the community roll and log one car per day." : "Sign in with your test account to post to the shared roll."}</p>
+    <p class="modal-help">${allowEmailSignup ? "Join the community roll and log one car per day." : "Sign in with your invite-only beta login."}</p>
     ${signup ? handleField : ""}
     <label>Email<input type="email" name="email" autocomplete="email" required></label>
     <label>Password<input type="password" name="password" autocomplete="${signup ? "new-password" : "current-password"}" required ${signup ? 'minlength="8"' : ""}></label>
@@ -439,7 +601,7 @@ function openAccount(mode = "signin") {
   `;
   if (allowEmailSignup) {
     form.append(button(signup ? "Already have an account? Sign in" : "New here? Create an account",
-      "button secondary", () => openAccount(signup ? "signin" : "signup")));
+      "button secondary", () => openAccount(signup ? "signin" : "signup", onSignedIn)));
   }
   form.addEventListener("submit", async event => {
     event.preventDefault();
@@ -456,7 +618,10 @@ function openAccount(mode = "signin") {
         : await auth.signInWithPassword({ email, password });
       if (result.error) throw result.error;
       if (result.data.session) {
-        modal.close();
+        user = result.data.session.user;
+        if (onSignedIn) onSignedIn();
+        else modal.close();
+        loadFeed();
         notify("You’re signed in.");
       } else {
         status.textContent = "Check your email for a confirmation link.";
@@ -477,6 +642,12 @@ $(".skip").addEventListener("click", event => {
 });
 modal.addEventListener("close", () => {
   if (!modal.open) {
+    if (spotRoute()) {
+      openedSpot = undefined;
+      history.replaceState(history.state, "", returnHash || "#feed");
+      returnHash = undefined;
+      if (renderedView !== view()) loadFeed();
+    }
     disposeCamera?.();
     disposeCamera = undefined;
   }
@@ -490,8 +661,16 @@ modal.addEventListener("click", event => {
   if (event.target === modal && !modal.dataset.saving) modal.close();
 });
 window.addEventListener("hashchange", () => {
-  window.scrollTo(0, 0);
-  loadFeed();
+  if (spotRoute()) {
+    if (renderedView !== "feed") loadFeed();
+    showSpotRoute();
+  } else {
+    openedSpot = undefined;
+    returnHash = undefined;
+    if (modal.open) modal.close();
+    window.scrollTo(0, 0);
+    loadFeed();
+  }
 });
 window.addEventListener("pagehide", event => {
   if (disposeCamera) modal.close();
@@ -503,6 +682,7 @@ window.addEventListener("pagehide", event => {
 });
 function onReturn() {
   if (!modal.open) loadFeed();
+  if (spotRoute()) showSpotRoute();
 }
 window.addEventListener("pageshow", event => { if (event.persisted) onReturn(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) onReturn(); });

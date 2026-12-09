@@ -1,16 +1,11 @@
-import { browserTestMode, discordSignIn, supabaseUrl, supabaseKey } from "./config.js?v=carousel1";
+import { demos } from "./demo.js?v=beta1";
+import { browserTestMode, discordSignIn, supabaseUrl, supabaseKey } from "./config.js?v=beta1";
 
 const pageSize = 18;
 const zone = "America/Los_Angeles";
 const dateFormat = new Intl.DateTimeFormat("en-CA", {
   timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit"
 });
-const samples = [
-  { id: "sample-porsche", car: "1987 Porsche 911 Turbo", location: "Los Angeles, CA", handle: "flat6.frames", caption: "Caught the last bit of light outside a shop in East LA.", image: "./assets/porsche-portrait.webp", likes: 84 },
-  { id: "sample-bmw", car: "1990 BMW 325i", location: "Chinatown, Los Angeles", handle: "curbside.35", caption: "An E30 tucked away under the lanterns.", image: "./assets/bmw-portrait.webp", likes: 67 },
-  { id: "sample-skyline", car: "1993 Nissan Skyline GT-R", location: "Long Beach, CA", handle: "nightshift", caption: "A late-night gas stop after the rain.", image: "./assets/skyline-portrait.webp", likes: 102 }
-].map(spot => ({ ...spot, sample: true }));
-
 export const shared = !browserTestMode && Boolean(supabaseUrl && supabaseKey);
 export const dayKey = () => {
   const parts = Object.fromEntries(dateFormat.formatToParts().map(({ type, value }) => [type, value]));
@@ -71,28 +66,76 @@ export async function retrieve({ sort, view, offset }) {
   if (shared) {
     const rows = await rpc("read_tape_carousel", { tape_view: view, tape_order: sort, tape_offset: offset });
     more = rows.length > pageSize;
-    spots = rows.slice(0, pageSize).map(({ image_paths, ...spot }) => ({
-      ...spot,
-      images: image_paths.map(path => new URL("/storage/v1/object/public/street-spots/" + path, supabaseUrl).href)
-    }));
+    spots = rows.slice(0, pageSize).map(remoteSpot);
   } else {
     spots = (await localSpots()).reverse();
   }
   if (!offset) {
-    const reactions = await localRequest("reactions", "readonly", store => store.getAll());
-    const lookup = new Map(reactions.map(record => [record.id, record]));
-    const decorate = spot => {
-      const liked = Boolean(lookup.get(spot.id)?.liked);
-      return { ...spot, liked, saved: Boolean(lookup.get(spot.id)?.saved), likes: spot.likes + Number(liked) };
-    };
-    if (!shared) spots = spots.map(decorate).filter(spot => matchesView(spot, view));
-    // Shared feeds only show the samples as a first-run fallback.
-    if (!shared || (view === "feed" && !spots.length) || view === "saved") {
-      spots.push(...samples.map(decorate).filter(spot => matchesView(spot, view)));
+    const reactions = await localReactions();
+    if (!shared) spots = spots.map(spot => decorate(spot, reactions)).filter(spot => matchesView(spot, view));
+    if (view !== "mine") {
+      spots.push(...(await archiveSpots(reactions)).filter(spot => matchesView(spot, view)));
     }
     if (sort === "liked") spots.sort((a, b) => b.likes - a.likes);
   }
   return { spots, more };
+}
+
+function remoteSpot({ image_paths, ...spot }) {
+  return { ...spot, images: image_paths.map(path => new URL("/storage/v1/object/public/street-spots/" + path, supabaseUrl).href) };
+}
+
+async function localReactions() {
+  const rows = await localRequest("reactions", "readonly", store => store.getAll());
+  return new Map(rows.map(record => [record.id, record]));
+}
+
+function decorate(spot, reactions) {
+  const liked = Boolean(reactions.get(spot.id)?.liked);
+  return { ...spot, liked, saved: Boolean(reactions.get(spot.id)?.saved), likes: spot.likes + Number(liked) };
+}
+
+async function archiveSpots(reactions) {
+  if (!shared) return demos.map(spot => decorate(spot, reactions));
+  let totals;
+  try {
+    totals = await rpc("read_tape_demo_likes");
+  } catch (error) {
+    if (error.code !== "PGRST202") throw error;
+    totals = [];
+  }
+  const byId = new Map(totals.map(row => [row.spot_ref, row]));
+  return demos.map(spot => ({ ...spot, ...byId.get(spot.id), saved: Boolean(reactions.get(spot.id)?.saved) }));
+}
+
+const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+
+export async function findSpot(id) {
+  const demo = demos.find(spot => spot.id === id);
+  if (demo) return (await archiveSpots(await localReactions())).find(spot => spot.id === id);
+  if (!uuidPattern.test(id)) return;
+  if (shared) {
+    let row;
+    try {
+      [row] = await rpc("read_tape_spot", { spot_id: id });
+    } catch (error) {
+      if (error.code !== "PGRST202") throw error;
+      const rows = await rpc("read_tape_carousel", { tape_view: "feed", tape_order: "latest", tape_offset: 0 });
+      row = rows.find(spot => spot.id === id);
+    }
+    if (row) return remoteSpot(row);
+  } else {
+    const local = (await localSpots()).find(spot => spot.id === id);
+    if (local) return decorate(local, await localReactions());
+  }
+}
+
+export async function readComments(id, offset) {
+  return shared ? rpc("read_tape_comments", { spot_key: id, comment_offset: offset }) : [];
+}
+
+export async function addComment(id, body) {
+  return rpc("add_tape_comment", { spot_key: id, comment_body: body });
 }
 
 export async function spotUsed() {
@@ -124,7 +167,7 @@ export async function recordSpot(details, photos, user) {
     }
     await rpc("record_spot_carousel", {
       spot_id: id, car_name: details.car, spot_location: details.location,
-      spot_caption: details.caption, photo_count: photos.length
+      spot_caption: "", photo_count: photos.length
     });
   } catch (error) {
     // The database policy protects an image when the post committed before a connection was lost.
@@ -135,7 +178,9 @@ export async function recordSpot(details, photos, user) {
 
 export async function react(spot, kind) {
   const value = !spot[kind];
-  if (shared && !spot.sample) {
+  if (shared && spot.sample && kind === "liked") {
+    await rpc("set_tape_demo_like", { spot_key: spot.id, enabled: value });
+  } else if (shared && !spot.sample) {
     await rpc("set_spot_reaction", { spot_id: spot.id, reaction: kind, enabled: value });
   } else {
     await localRequest("reactions", "readwrite", store => {
