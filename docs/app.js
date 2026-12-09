@@ -1,4 +1,5 @@
-import { connect, dayKey, react, recordSpot, retrieve, shared, spotUsed } from "./data.js";
+import { connect, react, recordSpot, retrieve, shared, spotUsed } from "./data.js";
+import { attachCamera } from "./camera.js";
 import { allowEmailSignup, discordSignIn } from "./config.js";
 
 const $ = selector => document.querySelector(selector);
@@ -6,16 +7,15 @@ const modal = $("#modal");
 const modalBody = $("#modal-body");
 const grid = $("#spot-grid");
 const filters = $("#filters");
-const slot = $("#daily-slot");
 let user;
 let spots = [];
 let sort = "latest";
 let logView = "mine";
 let renderedView;
-let used = false;
 let more = false;
 let requestId = 0;
 let toastTimer;
+let disposeCamera;
 let photoUrls = [];
 const photosById = new Map();
 const handlePattern = /^[a-z0-9_.]{3,24}$/;
@@ -39,7 +39,7 @@ function button(text, className, action) {
   return node;
 }
 
-const view = () => location.hash === "#log" ? logView : "feed";
+const view = () => ({ "#log": logView, "#feed": "feed" })[location.hash] || "home";
 
 function notify(message) {
   const toast = $("#toast");
@@ -58,13 +58,9 @@ function imageUrl(spot) {
   return url;
 }
 
-function changeSlot() {
-  slot.toggleAttribute("data-used", used);
-  slot.textContent = used ? "TODAY’S SPOT IS ON TAPE" : "1 SPOT AVAILABLE TODAY";
-  $(".hero-button").lastChild.textContent = used ? " View my tape" : " Log today’s spot";
-}
-
 function showModal(title, content) {
+  disposeCamera?.();
+  disposeCamera = undefined;
   $("#modal-title").textContent = title;
   modalBody.replaceChildren(content);
   if (!modal.open) modal.showModal();
@@ -150,10 +146,7 @@ function makeCard(spot) {
   photo.loading = "lazy";
   photo.alt = spot.car;
   photo.src = imageUrl(spot);
-  const tag = element("span", "frame-marker");
-  tag.innerHTML = icon("play") + (spot.sample ? "DEMO" : "SP");
-  tag.setAttribute("aria-hidden", "true");
-  open.append(photo, tag);
+  open.append(photo);
   const body = element("div", "card-body");
   body.append(element("h3", "", spot.car), locationLine(spot, "card-location"), actionRow(spot));
   post.append(open, body);
@@ -202,13 +195,14 @@ async function loadFeed(append = false) {
   const id = ++requestId;
   const offset = append ? spots.length : 0;
   const isFeed = current === "feed";
-  $("#hero").hidden = !isFeed;
+  $("#home-screen").hidden = current !== "home";
+  $("#collection").hidden = current === "home";
   $("#feed-title").textContent = isFeed ? "Recent spots" : "My tape";
-  $("#section-kicker").textContent = isFeed ? "THE COMMUNITY ROLL" : "YOUR PERSONAL ROLL";
   for (const link of document.querySelectorAll(".main-nav a")) {
-    if (link.dataset.view === (isFeed ? "feed" : "log")) link.setAttribute("aria-current", "page");
+    if (link.dataset.view === (isFeed ? "feed" : current === "home" ? "home" : "log")) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+  if (current === "home") return;
   if (!append) renderFilters(current);
   if (renderedView !== current) {
     renderedView = current;
@@ -233,46 +227,19 @@ async function loadFeed(append = false) {
   }
 }
 
-async function refreshSlot() {
-  if (shared && !user) {
-    used = false;
-  } else {
-    used = await spotUsed();
-  }
-  changeSlot();
-}
-
-async function processPhoto(file) {
-  if (file.size > 25 * 1024 * 1024) throw new Error("Choose a photo smaller than 25 MB.");
-  let bitmap;
-  try {
-    bitmap = await createImageBitmap(file);
-  } catch {
-    throw new Error("That photo couldn’t be opened. Try a JPEG, PNG or WebP.");
-  }
-  const canvas = document.createElement("canvas");
-  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const context = canvas.getContext("2d", { alpha: false });
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  const resized = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", .83));
-  if (!resized) throw new Error("That photo couldn’t be prepared. Try a different file.");
-  return resized;
-}
-
 async function openPost() {
   if (shared && !user) {
     openAccount();
     return;
   }
+  let used;
   try {
-    await refreshSlot();
+    used = await spotUsed();
   } catch {
     notify("Couldn’t check your daily spot. Try again.");
     return;
   }
+  if (modal.open) return;
   if (used) {
     const content = document.createDocumentFragment();
     content.append(element("p", "modal-help", "Your next spot opens at midnight Pacific time."),
@@ -288,73 +255,44 @@ async function openPost() {
   const form = element("form", "modal-form");
   const needsHandle = shared && !handlePattern.test(user?.user_metadata?.handle ?? "");
   form.innerHTML = `
-    <p class="modal-help">One photo of one car. Your daily slot resets at midnight Pacific.</p>
-    <div class="upload">
-      <img id="preview" alt="Your selected car photo" hidden>
-      <div class="upload-control">
-        <button class="button secondary" id="take-photo" type="button">${icon("camera")} Take photo</button>
+    <div class="camera" aria-label="Photo viewfinder">
+      <div class="camera-frame" data-mode="ready">
+        <video id="live-camera" autoplay muted playsinline aria-label="Live camera preview" hidden></video>
+        <img id="preview" alt="Selected car photo" hidden>
+        <div class="camera-hud" aria-hidden="true">
+          <span class="camera-label"><i></i><span>CAM</span></span>
+          <span class="camera-cross">+</span>
+        </div>
+        <button class="button primary camera-start" id="take-photo" type="button">${icon("camera")} Start camera</button>
+      </div>
+      <div class="camera-controls">
+        <button class="camera-shutter" id="shutter" aria-label="Take photo" type="button" hidden disabled></button>
+        <button class="button secondary" id="stop-camera" type="button" aria-label="Stop camera" hidden>Stop</button>
         <button class="button secondary" id="choose-photo" type="button">Choose photo</button>
       </div>
-      <input id="photo-camera" type="file" accept="image/*" capture="environment" hidden>
       <input id="photo-file" type="file" accept="image/*" hidden>
     </div>
-    ${needsHandle ? handleField : ""}
-    <div class="form-columns">
-      <label>Car<input name="car" placeholder="e.g. 1990 BMW 325i" maxlength="80" required></label>
-      <label>Location<input name="location" placeholder="e.g. Los Angeles, CA" maxlength="80" required></label>
-    </div>
-    <label><span>Caption <span class="field-optional">(optional)</span></span><textarea name="caption" placeholder="What caught your eye?" maxlength="280"></textarea></label>
     <p class="form-status" role="status"></p>
-    <button class="button primary" type="submit">${shared ? "Post today’s spot" : "Log today’s spot"}</button>
+    <fieldset class="photo-details" hidden disabled>
+      ${needsHandle ? handleField : ""}
+      <div class="form-columns">
+        <label>Car<input name="car" placeholder="e.g. 1990 BMW 325i" maxlength="80" required></label>
+        <label>Location<input name="location" placeholder="e.g. Los Angeles, CA" maxlength="80" required></label>
+      </div>
+      <label><span>Caption <span class="field-optional">(optional)</span></span><textarea name="caption" maxlength="280"></textarea></label>
+      <button class="button primary" type="submit">${shared ? "Post spot" : "Log spot"}</button>
+    </fieldset>
   `;
   const status = form.querySelector(".form-status");
-  const preview = form.querySelector("#preview");
   const submit = form.querySelector('[type="submit"]');
-  const choices = form.querySelectorAll(".upload button");
-  let selected;
-  let previewUrl;
-  let selection = 0;
-  let preparing = false;
-  const clearPreview = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = undefined;
-  };
-  modal.addEventListener("close", clearPreview, { once: true });
-
-  for (const [control, input] of [["#take-photo", "#photo-camera"], ["#choose-photo", "#photo-file"]]) {
-    const picker = form.querySelector(input);
-    form.querySelector(control).addEventListener("click", () => picker.click());
-    picker.addEventListener("change", async () => {
-      const [file] = picker.files;
-      if (!file) return;
-      picker.value = "";
-      const photoId = ++selection;
-      preparing = true;
-      status.textContent = "Preparing your photo…";
-      try {
-        const resized = await processPhoto(file);
-        if (photoId !== selection || !form.isConnected || !modal.open) return;
-        clearPreview();
-        selected = resized;
-        previewUrl = URL.createObjectURL(selected);
-        preview.src = previewUrl;
-        preview.hidden = false;
-        status.textContent = "";
-      } catch (error) {
-        if (photoId === selection) status.textContent = error.message;
-      } finally {
-        if (photoId === selection) preparing = false;
-      }
-    });
-  }
+  showModal("Log a spot", form);
+  const camera = attachCamera(form);
+  disposeCamera = camera.dispose;
 
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    if (submit.disabled || preparing) return;
-    if (!selected) {
-      status.textContent = "Add a car photo first.";
-      return;
-    }
+    const photo = camera.photo();
+    if (submit.disabled || !photo) return;
     const data = new FormData(form);
     const details = Object.fromEntries(["car", "location", "caption"].map(key => [key, data.get(key).trim()]));
     if (!details.car || !details.location) {
@@ -362,7 +300,7 @@ async function openPost() {
       return;
     }
     submit.disabled = true;
-    choices.forEach(choice => { choice.disabled = true; });
+    camera.setLocked(true);
     modal.dataset.saving = "true";
     status.textContent = "Saving your spot…";
     try {
@@ -372,30 +310,24 @@ async function openPost() {
         if (error) throw error;
         user = updated.user;
       }
-      await recordSpot(details, selected, user);
-      used = true;
-      changeSlot();
+      await recordSpot(details, photo, user);
       modal.close();
       notify(shared ? "Your spot is on the community roll." : "Your spot is on this browser’s tape.");
       sort = "latest";
       logView = "mine";
-      await loadFeed();
+      if (view() === "home") location.hash = "feed";
+      else await loadFeed();
     } catch (error) {
       const duplicate = error.name === "ConstraintError" || error.code === "23505";
       status.textContent = duplicate ? "Today’s spot is already logged. Your next slot opens at midnight Pacific." :
         "The spot couldn’t be saved. Try again.";
-      if (duplicate) {
-        used = true;
-        changeSlot();
-        await loadFeed();
-      }
+      if (duplicate) await loadFeed();
     } finally {
       delete modal.dataset.saving;
       submit.disabled = false;
-      choices.forEach(choice => { choice.disabled = false; });
+      camera.setLocked(false);
     }
   });
-  showModal("Log a spot", form);
 }
 
 function openAccount(mode = "signin") {
@@ -488,12 +420,17 @@ function openAccount(mode = "signin") {
   showModal(signup ? "Get on tape" : "Sign in", form);
 }
 
-document.querySelectorAll("[data-post]").forEach(control => control.addEventListener("click", () => {
-  if (control.classList.contains("hero-button") && used) {
-    logView = "mine";
-    location.hash = "log";
-  } else openPost();
-}));
+document.querySelectorAll("[data-post]").forEach(control => control.addEventListener("click", openPost));
+$(".skip").addEventListener("click", event => {
+  event.preventDefault();
+  $("#main").focus();
+});
+modal.addEventListener("close", () => {
+  if (!modal.open) {
+    disposeCamera?.();
+    disposeCamera = undefined;
+  }
+});
 $("[data-account]").addEventListener("click", () => openAccount());
 $("#close-modal").addEventListener("click", () => { if (!modal.dataset.saving) modal.close(); });
 modal.addEventListener("cancel", event => { if (modal.dataset.saving) event.preventDefault(); });
@@ -505,19 +442,18 @@ window.addEventListener("hashchange", () => {
   loadFeed();
 });
 window.addEventListener("pagehide", event => {
+  if (disposeCamera) modal.close();
+  disposeCamera?.();
+  disposeCamera = undefined;
   if (event.persisted) return;
   for (const url of photoUrls) URL.revokeObjectURL(url);
   photoUrls = [];
 });
-let currentDay = dayKey();
 function onReturn() {
-  currentDay = dayKey();
-  refreshSlot().catch(() => {});
   if (!modal.open) loadFeed();
 }
 window.addEventListener("pageshow", event => { if (event.persisted) onReturn(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) onReturn(); });
-setInterval(() => { if (currentDay !== dayKey()) onReturn(); }, 15000);
 
 if (shared) {
   const callback = new URL(location.href);

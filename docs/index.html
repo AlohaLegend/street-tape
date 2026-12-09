@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#13130f">
+  <meta name="theme-color" content="#111310">
   <meta name="description" content="Street Tape is a daily photo log of cars found in the wild. One spot per day.">
   <title>Street Tape | The Daily Car Spot</title>
   <link rel="icon" href="./assets/tape.svg" type="image/svg+xml">
@@ -25,47 +25,27 @@
   </svg>
   <header class="masthead">
     <div class="wrap mast-inner">
-      <a href="#feed" class="brand" aria-label="Street Tape home">
+      <a href="#home" class="brand" aria-label="Street Tape home">
         <span class="brand-icon"><svg><use href="#tape"/></svg></span>
-        <span>STREET<span class="brand-accent">TAPE</span><small>THE DAILY CAR SPOT</small></span>
+        <span>STREET<span class="brand-accent">TAPE</span></span>
       </a>
       <nav class="main-nav" aria-label="Main navigation">
-        <a href="#feed" data-view="feed" aria-current="page"><svg><use href="#grid"/></svg> Feed</a>
+        <a href="#feed" data-view="feed"><svg><use href="#grid"/></svg> Feed</a>
         <a href="#log" data-view="log"><svg><use href="#tape"/></svg> My tape</a>
       </nav>
       <div class="header-actions">
         <button type="button" class="account-button" data-account aria-label="Account"><svg><use href="#profile"/></svg></button>
-        <button type="button" class="button primary header-post" data-post><svg><use href="#camera"/></svg> <span>Log a spot</span></button>
+        <button type="button" class="button primary header-post" data-post aria-label="Log a spot"><svg><use href="#camera"/></svg> <span>Log a spot</span></button>
       </div>
     </div>
   </header>
-  <main class="wrap" id="main">
-    <section class="hero" id="hero" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <div class="eyebrow"><i class="live-dot"></i> THE DAILY CAR SPOT</div>
-        <h1 id="hero-title">SEEN IN<br><em>THE WILD.</em></h1>
-        <div class="tape-stripes" aria-hidden="true"></div>
-        <p>For the cars worth pulling over for. One car, one photo, once a day.</p>
-        <button class="button primary hero-button" type="button" data-post><svg><use href="#camera"/></svg> Log today’s spot</button>
-        <div class="slot"><i class="live-dot"></i><span id="daily-slot">1 SPOT AVAILABLE TODAY</span></div>
-      </div>
-      <figure class="featured">
-        <div class="viewfinder">
-          <img src="./assets/porsche.webp" alt="Red Porsche 911 Turbo parked outside a Los Angeles workshop at dusk" fetchpriority="high">
-          <div class="scanlines" aria-hidden="true"></div>
-          <div class="finder-top" aria-hidden="true"><span><svg><use href="#play"/></svg> PLAY</span><span>SP&nbsp; <i class="battery"></i></span></div>
-          <div class="crosshair" aria-hidden="true">+</div>
-          <div class="finder-bottom" aria-hidden="true"><span>LOS ANGELES, CA</span><span>00:00:09</span></div>
-        </div>
-        <figcaption><span><b>FEATURED SPOT</b><span class="feature-separator">/</span>1987 PORSCHE 911 TURBO</span><span class="feature-credit">BY FLAT6.FRAMES</span></figcaption>
-      </figure>
+  <main class="wrap" id="main" tabindex="-1">
+    <section class="home" id="home-screen" aria-label="Home">
+      <h1><button type="button" class="prompt" data-post aria-label="One car. One shot. Open camera."><span>One car. One shot.</span><i aria-hidden="true"></i></button></h1>
     </section>
-    <section class="collection" id="collection" aria-labelledby="feed-title">
+    <section class="collection" id="collection" aria-labelledby="feed-title" hidden>
       <div class="collection-top">
-        <div>
-          <div class="eyebrow section-kicker"><span></span><span id="section-kicker">THE COMMUNITY ROLL</span></div>
-          <h2 id="feed-title">Recent spots</h2>
-        </div>
+        <h2 id="feed-title">Recent spots</h2>
         <div class="filters" id="filters" role="group" aria-label="Sort spots">
           <button type="button" data-sort="latest" aria-pressed="true">Latest</button>
           <button type="button" data-sort="liked" aria-pressed="false">Top liked</button>
@@ -75,7 +55,6 @@
       <div class="feed-grid" id="spot-grid" aria-live="polite"></div>
     </section>
   </main>
-  <footer class="wrap footer"><span><svg><use href="#tape"/></svg> STREET TAPE</span><span>ONE CAR. ONE PHOTO. ONE DAY.</span></footer>
   <dialog id="modal" aria-labelledby="modal-title">
     <div class="modal-inner">
       <div class="modal-header"><h2 id="modal-title"></h2><button type="button" class="icon-button" id="close-modal" aria-label="Close"><svg><use href="#close"/></svg></button></div>
