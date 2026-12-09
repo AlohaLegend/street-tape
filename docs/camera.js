@@ -11,6 +11,16 @@ function portraitCrop(width, height, position = .5) {
   };
 }
 
+function viewfinderCrop(video, guide) {
+  const preview = video.getBoundingClientRect();
+  const frame = guide.getBoundingClientRect();
+  // The live video is centered and scaled to cover its element.
+  const scale = Math.max(preview.width / video.videoWidth, preview.height / video.videoHeight);
+  const width = Math.min(frame.width, frame.height * portraitRatio) / scale;
+  const height = width / portraitRatio;
+  return { x: (video.videoWidth - width) / 2, y: (video.videoHeight - height) / 2, width, height };
+}
+
 async function makeJpeg(source, crop) {
   const canvas = document.createElement("canvas");
   const units = Math.max(1, Math.floor(Math.min(crop.width / 4, crop.height / 5, 320)));
@@ -171,7 +181,7 @@ export function attachCamera(form) {
     shutter.disabled = true;
     const id = request;
     try {
-      const photo = await makeJpeg(video, portraitCrop(video.videoWidth, video.videoHeight));
+      const photo = await makeJpeg(video, viewfinderCrop(video, query(".camera-hud")));
       if (id !== request) return;
       stopCamera();
       setPhoto(photo);

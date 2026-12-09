@@ -150,6 +150,64 @@ dialog::backdrop { background: #080907d6; }
 .camera-shutter { width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--accent); background: var(--accent); box-shadow: inset 0 0 0 4px var(--panel); }
 .camera-shutter:hover { background: var(--accent-hover); }
 .camera-shutter:disabled { opacity: .5; }
+
+/* Fill the screen while framing a shot, then return to the photo details. */
+dialog:has(.camera-frame:not([data-mode="review"])) {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+dialog:has(.camera-frame:not([data-mode="review"])) .modal-inner {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  padding: 0;
+}
+dialog:has(.camera-frame:not([data-mode="review"])) .modal-header {
+  align-items: center;
+  margin: 0;
+  padding: 5px 14px;
+}
+dialog:has(.camera-frame:not([data-mode="review"])) .modal-header h2 { padding: 0; }
+dialog:has(.camera-frame:not([data-mode="review"])) .modal-form {
+  height: 100%;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0;
+}
+dialog:has(.camera-frame:not([data-mode="review"])) .form-status:not(:empty) {
+  padding: 0 14px 9px;
+  text-align: center;
+}
+.camera:has(.camera-frame:not([data-mode="review"])) {
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0;
+}
+.camera-frame:not([data-mode="review"]) {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  outline: 0;
+  container-type: size;
+}
+.camera-frame:not([data-mode="review"]) .camera-hud {
+  width: min(calc(100% - 24px), calc(80cqh - 19.2px));
+  aspect-ratio: 4 / 5;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 100vmax #05070655;
+}
+.camera-frame:not([data-mode="review"]) .camera-hud::before { inset: 0; }
+.camera-frame:not([data-mode="review"]) .camera-label { top: 12px; left: 14px; }
+.camera:has(.camera-frame:not([data-mode="review"])) .camera-controls {
+  width: min(100%, 520px);
+  min-height: 72px;
+  margin-inline: auto;
+  padding: 8px 14px max(8px, env(safe-area-inset-bottom));
+}
 @media (max-width: 780px) {
   .wrap { width: calc(100% - 36px); }
   .feed-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }

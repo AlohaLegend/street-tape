@@ -1,6 +1,6 @@
-import { connect, react, recordSpot, retrieve, shared, spotUsed } from "./data.js?v=portrait1";
-import { attachCamera } from "./camera.js?v=portrait1";
-import { allowEmailSignup, discordSignIn } from "./config.js?v=portrait1";
+import { connect, react, recordSpot, retrieve, shared, spotUsed } from "./data.js?v=viewfinder2";
+import { attachCamera } from "./camera.js?v=viewfinder2";
+import { allowEmailSignup, discordSignIn } from "./config.js?v=viewfinder2";
 
 const $ = selector => document.querySelector(selector);
 const modal = $("#modal");

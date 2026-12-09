@@ -1,4 +1,4 @@
-import { browserTestMode, discordSignIn, supabaseUrl, supabaseKey } from "./config.js?v=portrait1";
+import { browserTestMode, discordSignIn, supabaseUrl, supabaseKey } from "./config.js?v=viewfinder2";
 
 const pageSize = 18;
 const zone = "America/Los_Angeles";
