@@ -1,4 +1,4 @@
-import { browserTestMode, discordSignIn, supabaseUrl, supabaseKey } from "./config.js?v=viewfinder2";
+import { browserTestMode, discordSignIn, supabaseUrl, supabaseKey } from "./config.js?v=carousel1";
 
 const pageSize = 18;
 const zone = "America/Los_Angeles";
@@ -69,11 +69,11 @@ export async function retrieve({ sort, view, offset }) {
   let spots;
   let more = false;
   if (shared) {
-    const rows = await rpc("read_tape", { tape_view: view, tape_order: sort, tape_offset: offset });
+    const rows = await rpc("read_tape_carousel", { tape_view: view, tape_order: sort, tape_offset: offset });
     more = rows.length > pageSize;
-    spots = rows.slice(0, pageSize).map(({ image_path, ...spot }) => ({
+    spots = rows.slice(0, pageSize).map(({ image_paths, ...spot }) => ({
       ...spot,
-      image: new URL("/storage/v1/object/public/street-spots/" + image_path, supabaseUrl).href
+      images: image_paths.map(path => new URL("/storage/v1/object/public/street-spots/" + path, supabaseUrl).href)
     }));
   } else {
     spots = (await localSpots()).reverse();
@@ -100,10 +100,10 @@ export async function spotUsed() {
   return Boolean(await localRequest("spots", "readonly", store => store.get(dayKey())));
 }
 
-export async function recordSpot(details, photo, user) {
+export async function recordSpot(details, photos, user) {
   if (!shared) {
     const spot = {
-      ...details, id: crypto.randomUUID(), day: dayKey(), image: photo, mine: true,
+      ...details, id: crypto.randomUUID(), day: dayKey(), images: photos, mine: true,
       likes: 0, handle: "you", created_at: new Date().toISOString()
     };
     await localRequest("spots", "readwrite", store => store.add(spot));
@@ -112,17 +112,23 @@ export async function recordSpot(details, photo, user) {
   if (await spotUsed()) throw Object.assign(new Error("Today's spot is already logged."), { code: "23505" });
   const client = await connect();
   const id = crypto.randomUUID();
-  const path = user.id + "/" + id + ".jpg";
   const bucket = client.storage.from("street-spots");
-  const { error } = await bucket.upload(path, photo, { contentType: "image/jpeg", cacheControl: "31536000" });
-  if (error) throw error;
+  const attempted = [];
   try {
-    await rpc("record_spot", {
-      spot_id: id, car_name: details.car, spot_location: details.location, spot_caption: details.caption
+    for (const [index, photo] of photos.entries()) {
+      const suffix = index ? "-" + (index + 1) : "";
+      const path = user.id + "/" + id + suffix + ".jpg";
+      attempted.push(path);
+      const { error } = await bucket.upload(path, photo, { contentType: "image/jpeg", cacheControl: "31536000" });
+      if (error) throw error;
+    }
+    await rpc("record_spot_carousel", {
+      spot_id: id, car_name: details.car, spot_location: details.location,
+      spot_caption: details.caption, photo_count: photos.length
     });
   } catch (error) {
     // The database policy protects an image when the post committed before a connection was lost.
-    await bucket.remove([path]).catch(() => {});
+    await bucket.remove(attempted).catch(() => {});
     throw error;
   }
 }

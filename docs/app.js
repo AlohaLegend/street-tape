@@ -1,6 +1,6 @@
-import { connect, react, recordSpot, retrieve, shared, spotUsed } from "./data.js?v=viewfinder2";
-import { attachCamera } from "./camera.js?v=viewfinder2";
-import { allowEmailSignup, discordSignIn } from "./config.js?v=viewfinder2";
+import { connect, react, recordSpot, retrieve, shared, spotUsed } from "./data.js?v=carousel1";
+import { attachCamera } from "./camera.js?v=carousel1";
+import { allowEmailSignup, discordSignIn } from "./config.js?v=carousel1";
 
 const $ = selector => document.querySelector(selector);
 const modal = $("#modal");
@@ -49,11 +49,13 @@ function notify(message) {
   toastTimer = setTimeout(() => { toast.hidden = true; }, 3800);
 }
 
-function imageUrl(spot) {
-  if (typeof spot.image === "string") return spot.image;
-  if (photosById.has(spot.id)) return photosById.get(spot.id);
-  const url = URL.createObjectURL(spot.image);
-  photosById.set(spot.id, url);
+function imageUrl(spot, index) {
+  const photo = (spot.images || [spot.image])[index];
+  if (typeof photo === "string") return photo;
+  const key = spot.id + "/" + index;
+  if (photosById.has(key)) return photosById.get(key);
+  const url = URL.createObjectURL(photo);
+  photosById.set(key, url);
   photoUrls.push(url);
   return url;
 }
@@ -123,15 +125,62 @@ function locationLine(spot, className) {
   return where;
 }
 
-function detailsDialog(spot) {
+function gallery(spot, detail = false, initialIndex = 0) {
+  const count = (spot.images || [spot.image]).length;
+  const container = element("div", detail ? "gallery gallery-detail" : "gallery");
+  const track = element("div", "gallery-track");
+  container.append(track);
+  for (let index = 0; index < count; index++) {
+    const slide = detail ? element("div", "gallery-slide") :
+      button("", "gallery-slide card-image", () => detailsDialog(spot, index));
+    if (!detail) slide.setAttribute("aria-label", "View " + spot.car + (count > 1 ? ", photo " + (index + 1) : ""));
+    const image = element("img");
+    if (!detail && index > 0) image.loading = "lazy";
+    image.src = imageUrl(spot, index);
+    image.alt = spot.car + (count > 1 ? ", photo " + (index + 1) : "");
+    slide.append(image);
+    track.append(slide);
+  }
+  if (count === 1) return container;
+  container.setAttribute("role", "group");
+  container.setAttribute("aria-label", spot.car + " photo carousel");
+  if (detail) track.tabIndex = 0;
+  const position = element("span", "gallery-position");
+  const index = () => Math.round(track.scrollLeft / track.clientWidth);
+  const go = (target, behavior = "smooth") => track.scrollTo({ left: target * track.clientWidth, behavior });
+  const previous = button("‹", "gallery-button gallery-previous", () => go(index() - 1));
+  const next = button("›", "gallery-button gallery-next", () => go(index() + 1));
+  previous.setAttribute("aria-label", "Previous photo");
+  next.setAttribute("aria-label", "Next photo");
+  previous.setAttribute("aria-controls", track.id = "gallery-" + (detail ? "detail-" : "") + spot.id);
+  next.setAttribute("aria-controls", track.id);
+  const update = () => {
+    const current = index();
+    position.textContent = (current + 1) + " / " + count;
+    previous.setAttribute("aria-disabled", String(current === 0));
+    next.setAttribute("aria-disabled", String(current === count - 1));
+  };
+  track.addEventListener("scroll", update, { passive: true });
+  track.addEventListener("keydown", event => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    go(index() + (event.key === "ArrowLeft" ? -1 : 1));
+  });
+  container.append(previous, next, position);
+  requestAnimationFrame(() => {
+    if (!track.isConnected) return;
+    if (initialIndex) go(initialIndex, "instant");
+    update();
+  });
+  return container;
+}
+
+function detailsDialog(spot, index = 0) {
   const detail = document.createDocumentFragment();
-  const img = element("img", "detail-image");
-  img.src = imageUrl(spot);
-  img.alt = spot.car;
   const date = spot.created_at ? " · " + new Intl.DateTimeFormat("en-US", {
     dateStyle: "medium", timeZone: "America/Los_Angeles"
   }).format(new Date(spot.created_at)) : " · Example spot";
-  detail.append(img, locationLine(spot, "detail-location"), element("p", "detail-meta", "@" + spot.handle + date));
+  detail.append(gallery(spot, true, index), locationLine(spot, "detail-location"), element("p", "detail-meta", "@" + spot.handle + date));
   if (spot.caption) detail.append(element("p", "detail-caption", spot.caption));
   detail.append(actionRow(spot, false));
   showModal(spot.car, detail);
@@ -140,16 +189,9 @@ function detailsDialog(spot) {
 function makeCard(spot) {
   const post = element("article", "card");
   post.dataset.spot = spot.id;
-  const open = button("", "card-image", () => detailsDialog(spot));
-  open.setAttribute("aria-label", "View " + spot.car);
-  const photo = element("img");
-  photo.loading = "lazy";
-  photo.alt = spot.car;
-  photo.src = imageUrl(spot);
-  open.append(photo);
   const body = element("div", "card-body");
   body.append(element("h3", "", spot.car), locationLine(spot, "card-location"), actionRow(spot));
-  post.append(open, body);
+  post.append(gallery(spot), body);
   return post;
 }
 
@@ -268,20 +310,24 @@ async function openPost() {
       <div class="camera-controls">
         <button class="camera-shutter" id="shutter" aria-label="Take photo" type="button" hidden disabled></button>
         <button class="button secondary" id="stop-camera" type="button" aria-label="Stop camera" hidden>Stop</button>
-        <button class="button secondary" id="choose-photo" type="button">Choose photo</button>
+        <button class="button secondary" id="choose-photo" type="button">Choose photos</button>
+        <button class="button secondary" id="add-camera" type="button" hidden>Add with camera</button>
+        <button class="button secondary" id="remove-photo" type="button" hidden>Remove</button>
       </div>
       <label class="crop-control" hidden>
         <span>Move crop</span>
         <input type="range" min="0" max="100" value="50">
       </label>
-      <input id="photo-file" type="file" accept="image/*" hidden>
+      <p class="photo-count" hidden></p>
+      <div class="photo-reel" role="group" aria-label="Photos in this spot" hidden></div>
+      <input id="photo-file" type="file" accept="image/*" multiple hidden>
     </div>
     <p class="form-status" role="status"></p>
     <fieldset class="photo-details" hidden disabled>
       ${needsHandle ? handleField : ""}
       <div class="form-columns">
         <label>Car<input name="car" placeholder="e.g. 1990 BMW 325i" maxlength="80" required></label>
-        <label>Location<input name="location" placeholder="e.g. Los Angeles, CA" maxlength="80" required></label>
+        <label>City or area<input name="location" placeholder="e.g. Los Angeles, CA" maxlength="80" required></label>
       </div>
       <label><span>Caption <span class="field-optional">(optional)</span></span><textarea name="caption" maxlength="280"></textarea></label>
       <button class="button primary" type="submit">${shared ? "Post spot" : "Log spot"}</button>
@@ -307,14 +353,14 @@ async function openPost() {
     modal.dataset.saving = "true";
     status.textContent = "Saving your spot…";
     try {
-      const photo = await camera.photo();
+      const photos = await camera.photos();
       if (needsHandle) {
         const { auth } = await connect();
         const { data: updated, error } = await auth.updateUser({ data: { handle: data.get("handle") } });
         if (error) throw error;
         user = updated.user;
       }
-      await recordSpot(details, photo, user);
+      await recordSpot(details, photos, user);
       modal.close();
       notify(shared ? "Your spot is on the community roll." : "Your spot is on this browser’s tape.");
       sort = "latest";

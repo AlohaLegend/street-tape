@@ -1,3 +1,5 @@
+export const photoLimit = 4;
+
 const portraitRatio = 4 / 5;
 
 function portraitCrop(width, height, position = .5) {
@@ -57,14 +59,18 @@ export function attachCamera(form) {
   const shutter = query("#shutter");
   const choose = query("#choose-photo");
   const picker = query("#photo-file");
+  const addCamera = query("#add-camera");
+  const remove = query("#remove-photo");
+  const reel = query(".photo-reel");
+  const photoCount = query(".photo-count");
   const cropControl = query(".crop-control");
   const cropLabel = cropControl.querySelector("span");
   const cropPosition = cropControl.querySelector("input");
   const status = query(".form-status");
   const details = query(".photo-details");
-  let selected;
-  let sourceBitmap;
-  let previewUrl;
+  const photos = [];
+  let activeIndex = 0;
+  const activePhoto = () => photos[activeIndex];
   let stream;
   let request = 0;
   let locked = false;
@@ -77,10 +83,19 @@ export function attachCamera(form) {
     shutter.disabled = locked || mode !== "live" || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA;
     start.hidden = mode === "starting" || mode === "live";
     start.disabled = locked || mode === "processing";
-    start.lastChild.textContent = selected ? " Retake" : " Start camera";
+    start.lastChild.textContent = photos.length ? " Retake" : " Start camera";
     stop.hidden = mode !== "live" && mode !== "starting";
+    choose.hidden = photos.length >= photoLimit;
     choose.disabled = locked || mode === "processing";
-    cropControl.hidden = mode !== "review" || !sourceBitmap || sourceBitmap.width * 5 === sourceBitmap.height * 4;
+    const review = mode === "review";
+    addCamera.hidden = !review || photos.length >= photoLimit;
+    addCamera.disabled = locked;
+    remove.hidden = !review;
+    remove.disabled = locked;
+    reel.hidden = !review;
+    photoCount.hidden = !review;
+    reel.querySelectorAll("button").forEach(control => { control.disabled = locked; });
+    cropControl.hidden = !review || !activePhoto()?.cropAxis;
     cropPosition.disabled = locked;
     details.hidden = mode !== "review";
     details.disabled = details.hidden;
@@ -95,40 +110,84 @@ export function attachCamera(form) {
 
   function restore(message = "") {
     status.textContent = message;
-    setMode(selected ? "review" : "ready");
-  }
-
-  function clearPhoto() {
-    sourceBitmap?.close();
-    sourceBitmap = undefined;
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setMode(photos.length ? "review" : "ready");
   }
 
   function positionPreview() {
-    const position = cropPosition.value + "%";
-    preview.style.objectPosition = sourceBitmap && sourceBitmap.width / sourceBitmap.height < portraitRatio
-      ? "50% " + position : position + " 50%";
+    const photo = activePhoto();
+    const position = photo.position + "%";
+    preview.style.objectPosition = photo.cropAxis === "y" ? "50% " + position : position + " 50%";
   }
 
-  function setPhoto(photo, bitmap) {
-    clearPhoto();
-    selected = photo;
-    sourceBitmap = bitmap;
-    previewUrl = URL.createObjectURL(photo);
-    preview.src = previewUrl;
-    cropPosition.value = 50;
-    if (sourceBitmap) {
-      cropLabel.textContent = sourceBitmap.width / sourceBitmap.height > portraitRatio
-        ? "Move crop left or right" : "Move crop up or down";
+  function renderReel() {
+    photoCount.textContent = photos.length + " / " + photoLimit + " photos · Same car";
+    const thumbnails = photos.map(({ url }, index) => {
+      const thumbnail = document.createElement("button");
+      thumbnail.type = "button";
+      thumbnail.setAttribute("aria-label", "Review photo " + (index + 1));
+      thumbnail.setAttribute("aria-pressed", String(index === activeIndex));
+      const image = document.createElement("img");
+      image.src = url;
+      image.alt = "";
+      thumbnail.append(image);
+      thumbnail.addEventListener("click", () => {
+        selectPhoto(index);
+        reel.children[index].focus();
+      });
+      return thumbnail;
+    });
+    reel.replaceChildren(...thumbnails);
+  }
+
+  function selectPhoto(index, message = "") {
+    activeIndex = index;
+    const photo = activePhoto();
+    if (photo) {
+      preview.src = photo.url;
+      cropPosition.value = photo.position;
+      cropLabel.textContent = photo.cropAxis === "y" ? "Move crop up or down" : "Move crop left or right";
+      positionPreview();
+    } else {
+      preview.removeAttribute("src");
     }
-    positionPreview();
-    restore();
+    renderReel();
+    restore(message);
+  }
+
+  function addPhoto(file, width, height, replaceIndex, original = false) {
+    const photo = {
+      file, url: URL.createObjectURL(file), position: 50, original,
+      cropAxis: width * 5 === height * 4 ? "" : (width / height < portraitRatio ? "y" : "x")
+    };
+    if (replaceIndex !== undefined) {
+      URL.revokeObjectURL(photos[replaceIndex].url);
+      photos[replaceIndex] = photo;
+      return replaceIndex;
+    }
+    photos.push(photo);
+    return photos.length - 1;
+  }
+
+  function focusPreview() {
     (cropControl.hidden ? preview : cropPosition).focus({ preventScroll: true });
   }
 
-  cropPosition.addEventListener("input", positionPreview);
+  cropPosition.addEventListener("input", () => {
+    activePhoto().position = cropPosition.valueAsNumber;
+    positionPreview();
+  });
 
-  start.addEventListener("click", async () => {
+  remove.addEventListener("click", () => {
+    const [removed] = photos.splice(activeIndex, 1);
+    URL.revokeObjectURL(removed.url);
+    selectPhoto(Math.max(0, Math.min(activeIndex, photos.length - 1)));
+    if (photos.length) reel.children[activeIndex].focus();
+    else start.focus();
+  });
+
+  let replaceIndex;
+  async function startCamera(replace) {
+    replaceIndex = replace ? activeIndex : undefined;
     if (!navigator.mediaDevices?.getUserMedia) {
       restore("Live camera unavailable. Choose a photo instead.");
       return;
@@ -168,7 +227,10 @@ export function attachCamera(form) {
         : "Couldn’t start the camera. Choose a photo or try again.");
       start.focus();
     }
-  });
+  }
+
+  start.addEventListener("click", () => startCamera(photos.length > 0));
+  addCamera.addEventListener("click", () => startCamera(false));
 
   stop.addEventListener("click", () => {
     stopCamera();
@@ -184,7 +246,9 @@ export function attachCamera(form) {
       const photo = await makeJpeg(video, viewfinderCrop(video, query(".camera-hud")));
       if (id !== request) return;
       stopCamera();
-      setPhoto(photo);
+      const index = addPhoto(photo, 4, 5, replaceIndex);
+      selectPhoto(index);
+      focusPreview();
     } catch {
       if (id === request) {
         status.textContent = "Couldn’t take that photo. Try again.";
@@ -195,30 +259,51 @@ export function attachCamera(form) {
 
   choose.addEventListener("click", () => picker.click());
   picker.addEventListener("change", async () => {
-    const [file] = picker.files;
+    const files = Array.from(picker.files);
     picker.value = "";
-    if (!file) return;
+    if (!files.length) return;
     stopCamera();
     const id = request;
+    const remaining = photoLimit - photos.length;
     setMode("processing");
-    status.textContent = "Preparing photo…";
-    try {
-      const bitmap = await readPhoto(file);
-      if (id === request) setPhoto(file, bitmap);
-      else bitmap.close();
-    } catch (error) {
-      if (id === request) {
-        restore(error.message);
-        choose.focus();
+    status.textContent = "Preparing photos…";
+    let index = activeIndex;
+    let message = files.length > remaining ? "Each spot can have up to four photos." : "";
+    let added = 0;
+    for (const file of files.slice(0, remaining)) {
+      try {
+        const bitmap = await readPhoto(file);
+        const { width, height } = bitmap;
+        bitmap.close();
+        if (id !== request) return;
+        index = addPhoto(file, width, height, undefined, true);
+        added++;
+      } catch (error) {
+        if (id !== request) return;
+        message = error.message;
       }
     }
+    selectPhoto(index, message);
+    if (added) focusPreview();
+    else choose.focus();
   });
 
   return {
-    async photo() {
-      if (!sourceBitmap) return selected;
-      const crop = portraitCrop(sourceBitmap.width, sourceBitmap.height, cropPosition.valueAsNumber / 100);
-      return makeJpeg(sourceBitmap, crop);
+    async photos() {
+      const encoded = [];
+      for (const photo of photos) {
+        if (!photo.original) {
+          encoded.push(photo.file);
+          continue;
+        }
+        const bitmap = await readPhoto(photo.file);
+        try {
+          encoded.push(await makeJpeg(bitmap, portraitCrop(bitmap.width, bitmap.height, photo.position / 100)));
+        } finally {
+          bitmap.close();
+        }
+      }
+      return encoded;
     },
     setLocked(value) {
       locked = value;
@@ -226,7 +311,7 @@ export function attachCamera(form) {
     },
     dispose() {
       stopCamera();
-      clearPhoto();
+      for (const { url } of photos) URL.revokeObjectURL(url);
     }
   };
 }

@@ -8,7 +8,7 @@ Run `python3 -m http.server 8000 --directory docs` and visit `http://localhost:8
 
 ## Enable the shared community
 
-1. Create or select a dedicated Supabase project. Run [backend/schema.sql](backend/schema.sql) in its SQL Editor once. This sets up the feed, reactions, upload bucket and daily rule.
+1. Create or select a dedicated Supabase project. Run [backend/schema.sql](backend/schema.sql) in its SQL Editor once, followed by [backend/carousel.sql](backend/carousel.sql). These set up the feed, reactions, uploads, and one spot per day with up to four photos.
 2. In Supabase Auth, set the Pages URL as the Site URL and an allowed redirect URL. For private testing, keep email sign-in enabled, turn off public signups, and create confirmed test accounts in the Auth dashboard.
 3. Set `browserTestMode` to false and add the project URL and **public publishable key** to [docs/config.js](docs/config.js). Commit and push to the Pages source branch. Keep service-role keys and passwords out of the repository.
 4. Sign in with two confirmed test accounts. With the first account, post a photo and check that a second upload is blocked even on another device. With the second account, verify that the first photo is visible and that the account can post independently.
