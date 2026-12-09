@@ -1,8 +1,21 @@
-async function makeJpeg(source, width, height, crop = { x: 0, y: 0, width, height }) {
+const portraitRatio = 4 / 5;
+
+function portraitCrop(width, height, position = .5) {
+  const cropWidth = Math.min(width, height * portraitRatio);
+  const cropHeight = Math.min(height, width / portraitRatio);
+  return {
+    x: (width - cropWidth) * position,
+    y: (height - cropHeight) * position,
+    width: cropWidth,
+    height: cropHeight
+  };
+}
+
+async function makeJpeg(source, crop) {
   const canvas = document.createElement("canvas");
-  const scale = Math.min(1, 1600 / Math.max(crop.width, crop.height));
-  canvas.width = Math.max(1, Math.round(crop.width * scale));
-  canvas.height = Math.max(1, Math.round(crop.height * scale));
+  const units = Math.max(1, Math.floor(Math.min(crop.width / 4, crop.height / 5, 320)));
+  canvas.width = units * 4;
+  canvas.height = units * 5;
   canvas.getContext("2d", { alpha: false }).drawImage(
     source, crop.x, crop.y, crop.width, crop.height, 0, 0, canvas.width, canvas.height
   );
@@ -13,29 +26,11 @@ async function makeJpeg(source, width, height, crop = { x: 0, y: 0, width, heigh
 
 async function readPhoto(file) {
   if (file.size > 25 * 1024 * 1024) throw new Error("Choose a photo smaller than 25 MB.");
-  let bitmap;
   try {
-    bitmap = await createImageBitmap(file);
+    return await createImageBitmap(file);
   } catch {
     throw new Error("Couldn’t open that photo. Try a JPEG, PNG or WebP.");
   }
-  try {
-    return await makeJpeg(bitmap, bitmap.width, bitmap.height);
-  } finally {
-    bitmap.close();
-  }
-}
-
-function captureFrame(video) {
-  const width = video.videoWidth;
-  const height = video.videoHeight;
-  const frameRatio = video.clientWidth / video.clientHeight;
-  const cropWidth = Math.min(width, height * frameRatio);
-  const cropHeight = Math.min(height, width / frameRatio);
-  return makeJpeg(video, width, height, {
-    x: (width - cropWidth) / 2, y: (height - cropHeight) / 2,
-    width: cropWidth, height: cropHeight
-  });
 }
 
 function stopTracks(stream) {
@@ -52,9 +47,13 @@ export function attachCamera(form) {
   const shutter = query("#shutter");
   const choose = query("#choose-photo");
   const picker = query("#photo-file");
+  const cropControl = query(".crop-control");
+  const cropLabel = cropControl.querySelector("span");
+  const cropPosition = cropControl.querySelector("input");
   const status = query(".form-status");
   const details = query(".photo-details");
   let selected;
+  let sourceBitmap;
   let previewUrl;
   let stream;
   let request = 0;
@@ -71,6 +70,8 @@ export function attachCamera(form) {
     start.lastChild.textContent = selected ? " Retake" : " Start camera";
     stop.hidden = mode !== "live" && mode !== "starting";
     choose.disabled = locked || mode === "processing";
+    cropControl.hidden = mode !== "review" || !sourceBitmap || sourceBitmap.width * 5 === sourceBitmap.height * 4;
+    cropPosition.disabled = locked;
     details.hidden = mode !== "review";
     details.disabled = details.hidden;
   }
@@ -87,14 +88,35 @@ export function attachCamera(form) {
     setMode(selected ? "review" : "ready");
   }
 
-  function setPhoto(photo) {
+  function clearPhoto() {
+    sourceBitmap?.close();
+    sourceBitmap = undefined;
     if (previewUrl) URL.revokeObjectURL(previewUrl);
+  }
+
+  function positionPreview() {
+    const position = cropPosition.value + "%";
+    preview.style.objectPosition = sourceBitmap && sourceBitmap.width / sourceBitmap.height < portraitRatio
+      ? "50% " + position : position + " 50%";
+  }
+
+  function setPhoto(photo, bitmap) {
+    clearPhoto();
     selected = photo;
+    sourceBitmap = bitmap;
     previewUrl = URL.createObjectURL(photo);
     preview.src = previewUrl;
+    cropPosition.value = 50;
+    if (sourceBitmap) {
+      cropLabel.textContent = sourceBitmap.width / sourceBitmap.height > portraitRatio
+        ? "Move crop left or right" : "Move crop up or down";
+    }
+    positionPreview();
     restore();
-    query('input[name="handle"], input[name="car"]').focus();
+    (cropControl.hidden ? preview : cropPosition).focus({ preventScroll: true });
   }
+
+  cropPosition.addEventListener("input", positionPreview);
 
   start.addEventListener("click", async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -149,7 +171,7 @@ export function attachCamera(form) {
     shutter.disabled = true;
     const id = request;
     try {
-      const photo = await captureFrame(video);
+      const photo = await makeJpeg(video, portraitCrop(video.videoWidth, video.videoHeight));
       if (id !== request) return;
       stopCamera();
       setPhoto(photo);
@@ -171,8 +193,9 @@ export function attachCamera(form) {
     setMode("processing");
     status.textContent = "Preparing photo…";
     try {
-      const photo = await readPhoto(file);
-      if (id === request) setPhoto(photo);
+      const bitmap = await readPhoto(file);
+      if (id === request) setPhoto(file, bitmap);
+      else bitmap.close();
     } catch (error) {
       if (id === request) {
         restore(error.message);
@@ -182,14 +205,18 @@ export function attachCamera(form) {
   });
 
   return {
-    photo: () => frame.dataset.mode === "review" ? selected : undefined,
+    async photo() {
+      if (!sourceBitmap) return selected;
+      const crop = portraitCrop(sourceBitmap.width, sourceBitmap.height, cropPosition.valueAsNumber / 100);
+      return makeJpeg(sourceBitmap, crop);
+    },
     setLocked(value) {
       locked = value;
       setMode(frame.dataset.mode);
     },
     dispose() {
       stopCamera();
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      clearPhoto();
     }
   };
 }

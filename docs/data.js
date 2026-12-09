@@ -1,4 +1,4 @@
-import { browserTestMode, discordSignIn, supabaseUrl, supabaseKey } from "./config.js?v=guest2";
+import { browserTestMode, discordSignIn, supabaseUrl, supabaseKey } from "./config.js?v=portrait1";
 
 const pageSize = 18;
 const zone = "America/Los_Angeles";
@@ -6,9 +6,9 @@ const dateFormat = new Intl.DateTimeFormat("en-CA", {
   timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit"
 });
 const samples = [
-  { id: "sample-porsche", car: "1987 Porsche 911 Turbo", location: "Los Angeles, CA", handle: "flat6.frames", caption: "Caught the last bit of light outside a shop in East LA.", image: "./assets/porsche.webp", likes: 84 },
-  { id: "sample-bmw", car: "1990 BMW 325i", location: "Chinatown, Los Angeles", handle: "curbside.35", caption: "An E30 tucked away under the lanterns.", image: "./assets/bmw.webp", likes: 67 },
-  { id: "sample-skyline", car: "1993 Nissan Skyline GT-R", location: "Long Beach, CA", handle: "nightshift", caption: "A late-night gas stop after the rain.", image: "./assets/skyline.webp", likes: 102 }
+  { id: "sample-porsche", car: "1987 Porsche 911 Turbo", location: "Los Angeles, CA", handle: "flat6.frames", caption: "Caught the last bit of light outside a shop in East LA.", image: "./assets/porsche-portrait.webp", likes: 84 },
+  { id: "sample-bmw", car: "1990 BMW 325i", location: "Chinatown, Los Angeles", handle: "curbside.35", caption: "An E30 tucked away under the lanterns.", image: "./assets/bmw-portrait.webp", likes: 67 },
+  { id: "sample-skyline", car: "1993 Nissan Skyline GT-R", location: "Long Beach, CA", handle: "nightshift", caption: "A late-night gas stop after the rain.", image: "./assets/skyline-portrait.webp", likes: 102 }
 ].map(spot => ({ ...spot, sample: true }));
 
 export const shared = !browserTestMode && Boolean(supabaseUrl && supabaseKey);

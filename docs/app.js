@@ -1,6 +1,6 @@
-import { connect, react, recordSpot, retrieve, shared, spotUsed } from "./data.js?v=guest2";
-import { attachCamera } from "./camera.js?v=guest2";
-import { allowEmailSignup, discordSignIn } from "./config.js?v=guest2";
+import { connect, react, recordSpot, retrieve, shared, spotUsed } from "./data.js?v=portrait1";
+import { attachCamera } from "./camera.js?v=portrait1";
+import { allowEmailSignup, discordSignIn } from "./config.js?v=portrait1";
 
 const $ = selector => document.querySelector(selector);
 const modal = $("#modal");
@@ -258,7 +258,7 @@ async function openPost() {
     <div class="camera" aria-label="Photo viewfinder">
       <div class="camera-frame" data-mode="ready">
         <video id="live-camera" autoplay muted playsinline aria-label="Live camera preview" hidden></video>
-        <img id="preview" alt="Selected car photo" hidden>
+        <img id="preview" alt="Selected car photo" tabindex="-1" hidden>
         <div class="camera-hud" aria-hidden="true">
           <span class="camera-label"><i></i><span>CAM</span></span>
           <span class="camera-cross">+</span>
@@ -270,6 +270,10 @@ async function openPost() {
         <button class="button secondary" id="stop-camera" type="button" aria-label="Stop camera" hidden>Stop</button>
         <button class="button secondary" id="choose-photo" type="button">Choose photo</button>
       </div>
+      <label class="crop-control" hidden>
+        <span>Move crop</span>
+        <input type="range" min="0" max="100" value="50">
+      </label>
       <input id="photo-file" type="file" accept="image/*" hidden>
     </div>
     <p class="form-status" role="status"></p>
@@ -291,8 +295,7 @@ async function openPost() {
 
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    const photo = camera.photo();
-    if (submit.disabled || !photo) return;
+    if (submit.disabled || form.querySelector(".photo-details").hidden) return;
     const data = new FormData(form);
     const details = Object.fromEntries(["car", "location", "caption"].map(key => [key, data.get(key).trim()]));
     if (!details.car || !details.location) {
@@ -304,6 +307,7 @@ async function openPost() {
     modal.dataset.saving = "true";
     status.textContent = "Saving your spot…";
     try {
+      const photo = await camera.photo();
       if (needsHandle) {
         const { auth } = await connect();
         const { data: updated, error } = await auth.updateUser({ data: { handle: data.get("handle") } });
