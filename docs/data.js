@@ -1,4 +1,4 @@
-import { discordSignIn, supabaseUrl, supabaseKey } from "./config.js";
+import { browserTestMode, discordSignIn, supabaseUrl, supabaseKey } from "./config.js";
 
 const pageSize = 18;
 const zone = "America/Los_Angeles";
@@ -11,7 +11,7 @@ const samples = [
   { id: "sample-skyline", car: "1993 Nissan Skyline GT-R", location: "Long Beach, CA", handle: "nightshift", caption: "A late-night gas stop after the rain.", image: "./assets/skyline.webp", likes: 102 }
 ].map(spot => ({ ...spot, sample: true }));
 
-export const shared = Boolean(supabaseUrl && supabaseKey);
+export const shared = !browserTestMode && Boolean(supabaseUrl && supabaseKey);
 export const dayKey = () => {
   const parts = Object.fromEntries(dateFormat.formatToParts().map(({ type, value }) => [type, value]));
   return [parts.year, parts.month, parts.day].join("-");

@@ -173,7 +173,7 @@ function renderFilters(current) {
 function renderFeed(current) {
   const note = $("#feed-note");
   note.hidden = shared || current !== "feed";
-  note.textContent = "Demo mode · Your spots are stored in this browser.";
+  note.textContent = "Test mode · Your spots are stored in this browser.";
   if (!spots.length) {
     const empty = element("div", "empty");
     if (current === "mine") {
@@ -431,7 +431,9 @@ modal.addEventListener("close", () => {
     disposeCamera = undefined;
   }
 });
-$("[data-account]").addEventListener("click", () => openAccount());
+const account = $("[data-account]");
+account.hidden = !shared;
+account.addEventListener("click", () => openAccount());
 $("#close-modal").addEventListener("click", () => { if (!modal.dataset.saving) modal.close(); });
 modal.addEventListener("cancel", event => { if (modal.dataset.saving) event.preventDefault(); });
 modal.addEventListener("click", event => {
