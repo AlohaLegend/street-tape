@@ -1,4 +1,4 @@
-import { browserTestMode, discordSignIn, supabaseUrl, supabaseKey } from "./config.js";
+import { browserTestMode, discordSignIn, supabaseUrl, supabaseKey } from "./config.js?v=guest2";
 
 const pageSize = 18;
 const zone = "America/Los_Angeles";

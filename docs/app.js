@@ -1,6 +1,6 @@
-import { connect, react, recordSpot, retrieve, shared, spotUsed } from "./data.js";
-import { attachCamera } from "./camera.js";
-import { allowEmailSignup, discordSignIn } from "./config.js";
+import { connect, react, recordSpot, retrieve, shared, spotUsed } from "./data.js?v=guest2";
+import { attachCamera } from "./camera.js?v=guest2";
+import { allowEmailSignup, discordSignIn } from "./config.js?v=guest2";
 
 const $ = selector => document.querySelector(selector);
 const modal = $("#modal");
